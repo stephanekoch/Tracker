@@ -6,7 +6,7 @@ export const APP_URL = 'https://tracker-drab-three.vercel.app';
 
 // Fields that are filled automatically. Anything listed in a row's manual_fields
 // was typed in by hand and is never overwritten by a sync.
-export const AUTO_FIELDS = ['gym', 'steps', 'bodyweight', 'calories', 'sleep'];
+export const AUTO_FIELDS = ['gym', 'steps', 'bodyweight', 'sleep'];
 
 export async function getSetting(key) {
   const r = await fetch(`${SUPABASE_URL}/rest/v1/tracker_settings?key=eq.${encodeURIComponent(key)}&select=value`, { headers: SB });

@@ -1,9 +1,9 @@
 // GET /api/auto-sync                 → today + yesterday, all sources (crons use this)
 // GET /api/auto-sync?date=YYYY-MM-DD  → one date
-// GET /api/auto-sync?light=1          → app open: Google today only, FatSecret only if >10 min since last
+// GET /api/auto-sync?light=1          → app open: today only
 // Add &debug=1 to see the raw provider payloads.
 import { londonDate, isRecentDate } from './_lib/core.js';
-import { runSync, fatsecretDue } from './_lib/run.js';
+import { runSync } from './_lib/run.js';
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -17,7 +17,6 @@ export default async function handler(req, res) {
       dates = [q.date];
     } else if (q.light === '1') {
       dates = [londonDate(0)];
-      opts.fatsecret = await fatsecretDue(10);
     } else {
       dates = [londonDate(-1), londonDate(0)];
     }

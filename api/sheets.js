@@ -29,7 +29,8 @@ export default async function handler(req, res) {
         if (!r.ok) throw new Error(JSON.stringify(rows));
         return res.status(200).json({
           rows: rows.map(mapOut),
-          scriptVersion: 'supabase-v3'
+          foodGoals: await foodGoals(),
+          scriptVersion: 'supabase-v4'
         });
       }
 
@@ -59,6 +60,15 @@ export default async function handler(req, res) {
         });
       }
 
+      if (action === 'getFood') {
+        const date = req.query.date;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) return res.status(400).json({ error: 'date required' });
+        const r = await sb(`tracker_food?date=eq.${date}&select=id,date,meal,name,kcal,protein,created_at&order=created_at`);
+        const rows = await r.json();
+        if (!r.ok) throw new Error(JSON.stringify(rows));
+        return res.status(200).json({ date, items: rows.map(foodOut) });
+      }
+
       if (action === 'diag') {
         return res.status(200).json({ ok: true, backend: 'supabase', scriptVersion: 'supabase-v3' });
       }
@@ -82,6 +92,44 @@ export default async function handler(req, res) {
         });
         if (!r.ok) { const e = await r.text(); throw new Error(e); }
         return res.status(200).json({ success: true, date: payload.date });
+      }
+
+      if (action === 'addFood') {
+        const date = payload.date, meal = String(payload.meal || '');
+        const name = String(payload.name || '').trim().slice(0, 120);
+        const kcal = parseInt(String(payload.kcal || '').replace(/[^0-9]/g, ''), 10);
+        const praw = payload.protein === '' || payload.protein == null ? null : parseFloat(String(payload.protein).replace(',', '.'));
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) return res.status(400).json({ error: 'date required' });
+        if (!MEALS.includes(meal)) return res.status(400).json({ error: 'meal must be one of ' + MEALS.join(', ') });
+        if (!name) return res.status(400).json({ error: 'Add a name' });
+        if (!kcal || kcal < 0 || kcal > 10000) return res.status(400).json({ error: 'Add the calories' });
+        if (praw !== null && (!isFinite(praw) || praw < 0 || praw > 1000)) return res.status(400).json({ error: 'Protein should be grams' });
+        const r = await sb('tracker_food?select=id,date,meal,name,kcal,protein,created_at', {
+          method: 'POST', prefer: 'return=representation',
+          body: JSON.stringify({ date, meal, name, kcal, protein: praw === null ? null : Math.round(praw * 10) / 10 }),
+        });
+        const out = await r.json();
+        if (!r.ok) throw new Error(JSON.stringify(out));
+        const totals = await recomputeDay(date);
+        return res.status(200).json({ success: true, item: foodOut(out[0]), totals });
+      }
+
+      if (action === 'deleteFood') {
+        const id = String(payload.id || '');
+        if (!/^[0-9a-f-]{36}$/i.test(id)) return res.status(400).json({ error: 'id required' });
+        const r = await sb(`tracker_food?id=eq.${id}&select=date`, { method: 'DELETE', prefer: 'return=representation' });
+        const gone = await r.json();
+        if (!r.ok) throw new Error(JSON.stringify(gone));
+        const date = (gone[0] && gone[0].date) || payload.date;
+        const totals = date ? await recomputeDay(date) : null;
+        return res.status(200).json({ success: true, totals });
+      }
+
+      if (action === 'saveFoodGoals') {
+        const k = parseInt(payload.kcal, 10), p = parseInt(payload.protein, 10);
+        await setSettingRow('food_kcal_target', k > 0 ? String(k) : '');
+        await setSettingRow('food_protein_target', p > 0 ? String(p) : '');
+        return res.status(200).json({ success: true, foodGoals: await foodGoals() });
       }
 
       if (action === 'saveGoal') {
@@ -129,6 +177,7 @@ function mapOut(r) {
     steps: r.steps ? String(r.steps) : '',
     bodyweight: r.bodyweight ? String(r.bodyweight) : '',
     calories: r.calories ? String(r.calories) : '',
+    protein: r.protein != null ? String(r.protein) : '',
     sleep: r.sleep || '',
     hackChinese: r.hack_chinese || false,
     hackChineseWords: r.hack_chinese_words ? String(r.hack_chinese_words) : '',
@@ -155,4 +204,43 @@ function mapIn(d) {
   if (has('yoyoChinese')) out.yoyo_chinese = !!d.yoyoChinese;
   if (has('manualFields')) out.manual_fields = Array.isArray(d.manualFields) ? d.manualFields : [];
   return out;
+}
+
+const MEALS = ['breakfast', 'lunch', 'dinner', 'snacks'];
+
+function foodOut(r) {
+  return { id: r.id, date: r.date, meal: r.meal, name: r.name, kcal: r.kcal, protein: r.protein == null ? null : Number(r.protein) };
+}
+
+// The day's calories and protein are the sum of its food log
+async function recomputeDay(date) {
+  const r = await sb(`tracker_food?date=eq.${date}&select=kcal,protein`);
+  const rows = await r.json();
+  if (!r.ok) throw new Error(JSON.stringify(rows));
+  const kcal = rows.reduce((a, x) => a + (x.kcal || 0), 0);
+  const withP = rows.filter(x => x.protein != null);
+  const protein = withP.length ? Math.round(withP.reduce((a, x) => a + Number(x.protein), 0) * 10) / 10 : null;
+  const up = await sb('tracker_entries?on_conflict=date', {
+    method: 'POST', prefer: 'return=minimal,resolution=merge-duplicates',
+    body: JSON.stringify({ date, calories: rows.length ? kcal : null, protein: rows.length ? protein : null }),
+  });
+  if (!up.ok) throw new Error(await up.text());
+  return { calories: rows.length ? kcal : null, protein: rows.length ? protein : null, count: rows.length };
+}
+
+async function foodGoals() {
+  try {
+    const r = await sb('tracker_settings?key=in.(food_kcal_target,food_protein_target)&select=key,value');
+    const rows = r.ok ? await r.json() : [];
+    const g = Object.fromEntries(rows.map(x => [x.key, x.value]));
+    return { kcal: parseInt(g.food_kcal_target, 10) || null, protein: parseInt(g.food_protein_target, 10) || null };
+  } catch (e) { return { kcal: null, protein: null }; }
+}
+
+async function setSettingRow(key, value) {
+  const r = await sb('tracker_settings?on_conflict=key', {
+    method: 'POST', prefer: 'return=minimal,resolution=merge-duplicates',
+    body: JSON.stringify({ key, value, updated_at: new Date().toISOString() }),
+  });
+  if (!r.ok) throw new Error(await r.text());
 }

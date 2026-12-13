@@ -1,6 +1,6 @@
 // Receives Google Health notifications and refreshes only what changed.
 import { isRecentDate } from '../_lib/core.js';
-import { runSync, fatsecretDue } from '../_lib/run.js';
+import { runSync } from '../_lib/run.js';
 
 const TYPE_TO_FIELD = { steps: 'steps', sleep: 'sleep', weight: 'bodyweight', exercise: 'gym' };
 
@@ -37,10 +37,9 @@ export default async function handler(req, res) {
     for (const d of datesFor(n)) if (isRecentDate(d)) (work[d] ||= new Set()).add(field);
   }
   try {
-    for (const [d, fields] of Object.entries(work)) await runSync([d], { fatsecret: false, only: [...fields] });
+    for (const [d, fields] of Object.entries(work)) await runSync([d], { only: [...fields] });
     // Piggy-back a calorie refresh while we're awake, at most every 15 minutes
     const dates = Object.keys(work);
-    if (dates.length && await fatsecretDue(15)) await runSync(dates.slice(-1), { google: false });
   } catch (e) { /* respond 204 regardless; crons will catch up */ }
   return res.status(204).end();
 }

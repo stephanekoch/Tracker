@@ -60,14 +60,6 @@
       "destination": "/api/connect?provider=google&step=callback"
     },
     {
-      "source": "/api/fatsecret/auth",
-      "destination": "/api/connect?provider=fatsecret&step=start"
-    },
-    {
-      "source": "/api/fatsecret/callback",
-      "destination": "/api/connect?provider=fatsecret&step=callback"
-    },
-    {
       "source": "/api/google-health/register",
       "destination": "/api/integrations?view=register"
     },
