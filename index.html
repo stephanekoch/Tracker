@@ -417,6 +417,19 @@ body,button,input,select{font-family:'Google Sans Flex','Figtree',sans-serif;}
 .ff-add{height:40px;padding:0 20px;border-radius:20px;border:0;background:var(--accent);color:#ffffff;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit;}
 .ff-add:disabled{opacity:.6;}
 .field-lbl{text-transform:none!important;letter-spacing:0!important;font-size:12.5px!important;color:var(--text2)!important;}
+.wk{background:#ffffff;border-radius:24px;padding:12px 10px 10px;margin-bottom:14px;}
+.wk-head{display:flex;justify-content:space-between;align-items:baseline;padding:0 6px 8px;}
+.wk-title{font-size:14px;font-weight:600;color:var(--text);}
+.wk-streak{font-size:13px;font-weight:600;color:#1f5f14;}
+.wk-streak.zero{color:var(--muted);font-weight:500;}
+.wk-days{display:flex;justify-content:space-between;}
+.wk-day{flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;border:0;background:transparent;padding:2px 0;cursor:pointer;font-family:inherit;font-size:12px;font-weight:600;color:var(--text2);min-height:58px;}
+.wk-day:disabled{cursor:default;opacity:.45;}
+.wk-dot{width:34px;height:34px;border-radius:17px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;background:#f1f3f6;color:#ffffff;}
+.wk-dot i{width:7px;height:7px;border-radius:4px;background:#b9bec7;display:block;}
+.wk-day.done .wk-dot{background:#1e8e3e;}
+.wk-day.sel .wk-dot{box-shadow:0 0 0 2.5px #ffffff,0 0 0 4.5px var(--accent);}
+.wk-day.sel{color:var(--accent);}
 .food-note{font-size:12.5px;color:var(--muted);text-align:center;margin:4px 0 8px;}
 </style>
 </head>
@@ -430,7 +443,7 @@ body,button,input,select{font-family:'Google Sans Flex','Figtree',sans-serif;}
       </div>
       <div class="hdr-mid">
         <div class="app-title">Tracker</div>
-        <div class="app-sub"><span id="app-sub-normal">Health &amp; Chinese</span><span id="app-sub-done" style="display:none;color:#1f6e41;font-weight:700;">Day complete</span> <span style="opacity:.7;cursor:pointer;" onclick="showDiag()">· v81</span></div>
+        <div class="app-sub"><span id="app-sub-normal">Health &amp; Chinese</span><span id="app-sub-done" style="display:none;color:#1f6e41;font-weight:700;">Day complete</span> <span style="opacity:.7;cursor:pointer;" onclick="showDiag()">· v82</span></div>
         <div id="sync-note" style="display:none;font-size:10px;color:var(--muted);margin-top:2px;"></div>
       </div>
       <div class="hdr-right">
@@ -466,6 +479,7 @@ body,button,input,select{font-family:'Google Sans Flex','Figtree',sans-serif;}
 
     <!-- TODAY -->
     <div id="tab-log">
+      <div class="wk" id="week-strip"></div>
       <div class="hero">
         <div class="hero-ring">
           <svg width="168" height="168" viewBox="0 0 168 168" aria-hidden="true"><circle cx="84" cy="84" r="70" fill="none" stroke="#d3e3fd" stroke-width="18"/><circle id="hero-fill" cx="84" cy="84" r="70" fill="none" stroke="#0b57d0" stroke-width="18" stroke-linecap="round" stroke-dasharray="439.8" stroke-dashoffset="439.8" transform="rotate(-90 84 84)" style="transition:stroke-dashoffset .5s ease,stroke .4s"/></svg>
@@ -623,10 +637,11 @@ body,button,input,select{font-family:'Google Sans Flex','Figtree',sans-serif;}
       <button class="dash-back hidden" id="dash-back" onclick="closeChart()"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span id="dash-back-lbl">Health</span></button>
       <div id="charts-area"></div>
       <div class="range-sel">
-        <button class="range-btn" onclick="setRange(30,this)">1 month</button>
-        <button class="range-btn active" onclick="setRange(91,this)">3 months</button>
-        <button class="range-btn" onclick="setRange(182,this)">6 months</button>
-        <button class="range-btn" onclick="setRange(365,this)">12 months</button>
+        <button class="range-btn" onclick="setRange('week',this)">This week</button>
+        <button class="range-btn" onclick="setRange(30,this)">1M</button>
+        <button class="range-btn active" onclick="setRange(91,this)">3M</button>
+        <button class="range-btn" onclick="setRange(182,this)">6M</button>
+        <button class="range-btn" onclick="setRange(365,this)">1Y</button>
       </div>
     </div>
 
@@ -869,8 +884,32 @@ function paintHero(filled, total){
   document.getElementById('hp-kcal').textContent = kc ? parseInt(kc).toLocaleString()+' kcal' : '\u2014';
   document.getElementById('hp-sleep').textContent = hm(document.getElementById('sleep-txt').value) || '\u2014';
   paintDateBar();
+  renderWeekStrip();
 }
 function curDate(){ return document.getElementById('entry-date').value || todayStr(); }
+// Mon–Sun of the selected date's week: green tick = day complete, grey dot = started
+function renderWeekStrip(){
+  const box=document.getElementById('week-strip'); if(!box) return;
+  const sel=curDate(), today=todayStr();
+  const d0=new Date(sel+'T12:00:00Z'); const mon=addDays(sel, -((d0.getUTCDay()+6)%7));
+  const live=countProgress();
+  const CHECK='<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  const days=[];
+  for(let i=0;i<7;i++){
+    const d=addDays(mon,i), e=entries.find(x=>x.date===d);
+    const done = d===sel ? live.filled===live.total : !!(e && isComplete(e));
+    const started = d===sel ? live.filled>0 : !!(e && (e.steps||e.bodyweight||e.calories||e.sleep||e.mood||e.hackChinese||e.duChinese||e.yoyoChinese));
+    const lbl=new Date(d+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'narrow',timeZone:'UTC'});
+    const full=new Date(d+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'});
+    days.push('<button class="wk-day'+(done?' done':'')+(d===sel?' sel':'')+'"'+(d>today?' disabled':'')
+      +' onclick="goDay(\''+d+'\')" aria-label="'+full+(done?', complete':'')+'"><span class="wk-dot">'+(done?CHECK:(started?'<i></i>':''))+'</span>'+lbl+'</button>');
+  }
+  const n=computeStreak();
+  const thisWeek = mon===addDays(today, -((new Date(today+'T12:00:00Z').getUTCDay()+6)%7));
+  box.innerHTML='<div class="wk-head"><span class="wk-title">'+(thisWeek?'This week':'Week of '+new Date(mon+'T12:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'}))+'</span>'
+    +'<span class="wk-streak'+(n?'':' zero')+'">'+(n?n+'-day streak':'No streak yet')+'</span></div><div class="wk-days">'+days.join('')+'</div>';
+}
+function goDay(d){ if(d>todayStr()||d===curDate()) return; document.getElementById('entry-date').value=d; onDateChange(); }
 function dayLabel(d){
   if(d===todayStr()) return 'Today';
   if(d===addDays(todayStr(),-1)) return 'Yesterday';
@@ -1278,7 +1317,14 @@ function getWeekKey(dateStr){
   const wn=Math.ceil(((d-yearStart)/86400000+1)/7);
   return Number(dateStr.slice(0,4))+'-W'+String(wn).padStart(2,'0');
 }
+// "This week" = Monday to today, shown day by day; other ranges are grouped by week
+function isWeekRange(){ return rangeDays==='week'; }
+function weekStart(){ const d=new Date(); d.setDate(d.getDate()-((d.getDay()+6)%7)); return isoLocal(d); }
+function bucketKey(d){ return isWeekRange() ? d : getWeekKey(d); }
+function bucketLabel(d){ return isWeekRange() ? new Date(d+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'short',timeZone:'UTC'}) : fmtDate(d); }
+function per(){ return isWeekRange() ? 'Daily' : 'Weekly'; }
 function getFiltered(){
+  if(isWeekRange()){ const from=weekStart(), to=todayStr(); return entries.filter(e=>e.date>=from && e.date<=to); }
   const cutoff=new Date(); cutoff.setDate(cutoff.getDate()-rangeDays);
   return entries.filter(e=>e.date>=isoLocal(cutoff));
 }
@@ -1296,19 +1342,19 @@ function fmtV(v,fmt){
 // Weekly aggregation
 function weeklyAvgData(filtered, key, parseFn){
   const weeks={};
-  filtered.forEach(e=>{ const v=e[key]?parseFn(e[key]):null; if(v===null||isNaN(v)) return; const k=getWeekKey(e.date); if(!weeks[k]) weeks[k]={label:fmtDate(e.date),sum:0,count:0}; weeks[k].sum+=v; weeks[k].count++; });
+  filtered.forEach(e=>{ const v=e[key]?parseFn(e[key]):null; if(v===null||isNaN(v)) return; const k=bucketKey(e.date); if(!weeks[k]) weeks[k]={label:bucketLabel(e.date),sum:0,count:0}; weeks[k].sum+=v; weeks[k].count++; });
   const w=Object.values(weeks); return {labels:w.map(x=>x.label),data:w.map(x=>x.count?x.sum/x.count:null)};
 }
 function weeklySumData(filtered, key, parseFn, capAt){
   const weeks={};
-  filtered.forEach(e=>{ const v=e[key]?parseFn(e[key]):0; const k=getWeekKey(e.date); if(!weeks[k]) weeks[k]={label:fmtDate(e.date),sum:0}; weeks[k].sum+=v; });
+  filtered.forEach(e=>{ const v=e[key]?parseFn(e[key]):0; const k=bucketKey(e.date); if(!weeks[k]) weeks[k]={label:bucketLabel(e.date),sum:0}; weeks[k].sum+=v; });
   const w=Object.values(weeks); return {labels:w.map(x=>x.label),data:w.map(x=>capAt?Math.min(x.sum,capAt):x.sum)};
 }
 function weeklyStudyCalc(filtered){
   const weeks={};
   filtered.forEach(e=>{
-    const k=getWeekKey(e.date);
-    if(!weeks[k]) weeks[k]={label:fmtDate(e.date),sum:0};
+    const k=bucketKey(e.date);
+    if(!weeks[k]) weeks[k]={label:bucketLabel(e.date),sum:0};
     weeks[k].sum+=(studyFilter.hackChinese&&e.hackChinese?1:0)+(studyFilter.duChinese&&e.duChinese?1:0)+(studyFilter.yoyoChinese&&e.yoyoChinese?1:0);
   });
   const w=Object.values(weeks); return {labels:w.map(x=>x.label),data:w.map(x=>x.sum)};
@@ -1512,8 +1558,8 @@ function buildMoodChart(filtered){
   filtered.forEach(e=>{
     const m=(e.mood||'').toLowerCase();
     if(!MOOD_COL[m]) return;
-    const k=getWeekKey(e.date);
-    if(!weeks[k]) weeks[k]={key:k,label:fmtDate(e.date),good:0,normal:0,bad:0,n:0};
+    const k=bucketKey(e.date);
+    if(!weeks[k]) weeks[k]={key:k,label:bucketLabel(e.date),good:0,normal:0,bad:0,n:0};
     weeks[k][m]++; weeks[k].n++;
   });
   const ws=Object.values(weeks).sort((a,b)=>a.key.localeCompare(b.key));
@@ -1588,13 +1634,13 @@ function renderCharts(){
     const bwMap={};
     filtered.forEach(e=>{ if(e.bodyweight) bwMap[e.date]=parseFloat(e.bodyweight); });
     let bwDates=filtered.map(e=>e.date);
-    if(goal && isValidDate(goal.deadline) && goal.deadline>todayStr()){
+    if(goal && !isWeekRange() && isValidDate(goal.deadline) && goal.deadline>todayStr()){
       bwDates.push(todayStr());          // today may not be logged yet
       let d=todayStr(), guard=0;         // hard stop: two years of forward dates
       while(d<goal.deadline && guard++<730){ d=addDays(d,1); bwDates.push(d); }
     }
     bwDates=[...new Set(bwDates)].sort();
-    const bwLabels=bwDates.map(d=>fmtDate(d));
+    const bwLabels=bwDates.map(d=>bucketLabel(d));
     const bwData=bwDates.map(d=>bwMap[d]!==undefined?bwMap[d]:null);
     const bwTarget=goal?bwDates.map(d=>d<goal.createdDate?null:targetWeightOn(d)):null;
 
@@ -1646,24 +1692,26 @@ function renderCharts(){
     // ── Gym sessions — weekly count ──
     const gymWks={};
     filtered.forEach(e=>{
-      const k=getWeekKey(e.date);
-      if(!gymWks[k]) gymWks[k]={label:fmtDate(e.date),sum:0};
+      const k=bucketKey(e.date);
+      if(!gymWks[k]) gymWks[k]={label:bucketLabel(e.date),sum:0};
       if(e.gym) gymWks[k].sum++;
     });
     const gymW=Object.values(gymWks);
-    cards.push({id:'gym',name:'Gym sessions',color:'#1e8e3e',data:gymW.map(w=>w.sum),fmt:'int',unit:'/wk',html:buildChart('Weekly gym sessions',gymW.map(w=>w.label),gymW.map(w=>w.sum),'#1e8e3e','0.0','0.0',0,4)});
+    // This week: a running total, so the last point is "sessions so far"
+    let run=0; const gymData = isWeekRange() ? gymW.map(w=>(run+=w.sum)) : gymW.map(w=>w.sum);
+    cards.push({id:'gym',name:'Gym sessions',color:'#1e8e3e',data:gymData,fmt:'int',unit:isWeekRange()?'so far':'/wk',html:buildChart(isWeekRange()?'Gym sessions this week':'Weekly gym sessions',gymW.map(w=>w.label),gymData,'#1e8e3e','0.0','0.0',0,4)});
 
     // ── Steps ──
     const st=weeklyAvgData(filtered,'steps',parseInt);
-    cards.push({id:'steps',name:'Steps',color:'#00796b',data:st.data,fmt:'#,##0',unit:'',html:buildChart('Weekly steps',st.labels,st.data,'#00796b','#,##0','#,##0')});
+    cards.push({id:'steps',name:'Steps',color:'#00796b',data:st.data,fmt:'#,##0',unit:'',html:buildChart(per()+' steps',st.labels,st.data,'#00796b','#,##0','#,##0')});
 
     // ── Calories ──
     const ca=weeklyAvgData(filtered,'calories',parseInt);
-    cards.push({id:'calories',name:'Calories',color:'#d0631f',data:ca.data,fmt:'#,##0',unit:'kcal',html:buildChart('Weekly calories',ca.labels,ca.data,'#d0631f','#,##0','#,##0',1000,3000)});
+    cards.push({id:'calories',name:'Calories',color:'#d0631f',data:ca.data,fmt:'#,##0',unit:'kcal',html:buildChart(per()+' calories',ca.labels,ca.data,'#d0631f','#,##0','#,##0',1000,3000)});
 
     // ── Protein — weekly average of days with protein logged ──
     const pr=weeklyAvgData(filtered,'protein',parseFloat);
-    cards.push({id:'protein',name:'Protein',color:'#6a4ddb',data:pr.data,fmt:'#,##0',unit:'g',html:buildChart('Weekly protein',pr.labels,pr.data,'#6a4ddb','#,##0','#,##0')});
+    cards.push({id:'protein',name:'Protein',color:'#6a4ddb',data:pr.data,fmt:'#,##0',unit:'g',html:buildChart(per()+' protein',pr.labels,pr.data,'#6a4ddb','#,##0','#,##0')});
 
 
     // ── Sleep ──
@@ -1675,13 +1723,13 @@ function renderCharts(){
     const sleepWks={};
     sleepEntries.forEach(e=>{
       const sp=e.sleep.split(':'); const hrs=parseInt(sp[0])+(parseInt(sp[1])/60);
-      const k=getWeekKey(e.date);
-      if(!sleepWks[k]) sleepWks[k]={label:fmtDate(e.date),sum:0,count:0};
+      const k=bucketKey(e.date);
+      if(!sleepWks[k]) sleepWks[k]={label:bucketLabel(e.date),sum:0,count:0};
       sleepWks[k].sum+=hrs; sleepWks[k].count++;
     });
     const sleepW=Object.values(sleepWks);
     const sleepData=sleepW.length?sleepW.map(w=>w.count?parseFloat((w.sum/w.count).toFixed(2)):null):[null];
-    cards.push({id:'sleep',name:'Sleep',color:'#6750a4',data:sleepData,fmt:'hm',unit:'',html:buildChart('Weekly sleep',
+    cards.push({id:'sleep',name:'Sleep',color:'#6750a4',data:sleepData,fmt:'hm',unit:'',html:buildChart(per()+' sleep',
       sleepW.length?sleepW.map(w=>w.label):[''], sleepData,
       '#6750a4','sleep','sleep',5,9)});
 
@@ -1694,7 +1742,7 @@ function renderCharts(){
 
   // ══ Chinese ══
   const wo=weeklyAvgData(filtered,'hackChineseWords',parseInt);
-  cards.push({id:'words',name:'Words known',color:'#0b57d0',data:wo.data,fmt:'#,##0',unit:'',html:buildChart('Weekly Chinese words known',wo.labels,wo.data,'#0b57d0',null,'#,##0')});
+  cards.push({id:'words',name:'Words known',color:'#0b57d0',data:wo.data,fmt:'#,##0',unit:'',html:buildChart(per()+' Chinese words known',wo.labels,wo.data,'#0b57d0',null,'#,##0')});
 
   const pillsHTML=`<div class="study-pills">
     <button class="pill${studyFilter.hackChinese?' active':''}" onclick="toggleStudy('hackChinese')"><img src="${ICONS_SM.hackChinese}" style="width:13px;height:13px;border-radius:50%"/> HackChinese</button>
@@ -1702,7 +1750,8 @@ function renderCharts(){
     <button class="pill${studyFilter.yoyoChinese?' active':''}" onclick="toggleStudy('yoyoChinese')"><img src="${ICONS_SM.yoyoChinese}" style="width:13px;height:13px;border-radius:50%"/> Yoyo</button>
   </div>`;
   const sd=weeklyStudyCalc(filtered);
-  cards.push({id:'study',name:'Study days',color:'#0b57d0',data:sd.data,fmt:'int',unit:'/wk',html:buildChart('Weekly study activity',sd.labels,sd.data,'#0b57d0','0.0','#,##0',0,7,pillsHTML)});
+  let srun=0; const sdData = isWeekRange() ? sd.data.map(v=>(srun+=v)) : sd.data;
+  cards.push({id:'study',name:'Study days',color:'#0b57d0',data:sdData,fmt:'int',unit:isWeekRange()?'so far':'/wk',html:buildChart(isWeekRange()?'Study days this week':'Weekly study activity',sd.labels,sdData,'#0b57d0','0.0','#,##0',0,7,pillsHTML)});
 
   paintDashboard(cards);
 }
@@ -1726,7 +1775,7 @@ function dashDiff(c,n){
 function moodSummary(filtered){
   const t={good:0,normal:0,bad:0}, weeks={};
   filtered.forEach(e=>{ const m=(e.mood||'').toLowerCase(); if(t[m]===undefined) return; t[m]++;
-    const k=getWeekKey(e.date); if(!weeks[k]) weeks[k]={g:0,n:0}; weeks[k].n++; if(m==='good') weeks[k].g++; });
+    const k=bucketKey(e.date); if(!weeks[k]) weeks[k]={g:0,n:0}; weeks[k].n++; if(m==='good') weeks[k].g++; });
   const n=t.good+t.normal+t.bad, pct=x=>n?Math.round(x/n*100)+'%':'\u2014';
   return { n, good:pct(t.good), normal:pct(t.normal), bad:pct(t.bad), series:Object.keys(weeks).sort().map(k=>weeks[k].g/weeks[k].n*100) };
 }
@@ -1889,6 +1938,7 @@ function updateHeaderStreak(){
   const s=computeStreak();
   if(entries.length){ el.style.display='block'; document.getElementById('hdr-streak-n').textContent=s; }
   else el.style.display='none';
+  renderWeekStrip();
 }
 
 function renderHistory(){
@@ -2352,7 +2402,7 @@ function showDiag(){
   const L=[];
   const row=(k,v)=>L.push('<div><b style="color:#1a1a1a">'+k+':</b> '+v+'</div>');
   const bw=entries.filter(e=>e.bodyweight);
-  row("version","v81");
+  row("version","v82");
   row('last load error', window.__lastLoadError || 'none');
   row('script version', window.__scriptVersion || '<span style="color:#c0392b">unknown — old Apps Script</span>');
   const _c=readCache(); row('cache', _c ? _c.rows.length+' rows, saved '+new Date(_c.at).toLocaleTimeString() : 'empty');
@@ -2382,7 +2432,7 @@ function showDiag(){
     row('last reading','<span style="color:'+((daysBetween(bw[bw.length-1].date,todayStr())>14)?'#c0392b':'#4a9e6a')+'">'
       +bw[bw.length-1].date+' ('+daysBetween(bw[bw.length-1].date,todayStr())+' days ago)</span>');
   }
-  row('range selected',rangeDays+' days');
+  row('range selected',isWeekRange()?'this week':rangeDays+' days');
   const f=getFiltered();
   const fbw=f.filter(e=>e.bodyweight).length;
   row('entries in range',f.length);
